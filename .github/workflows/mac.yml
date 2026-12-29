@@ -39,6 +39,9 @@ on:
 jobs:
 
   macos:
+    permissions:
+      contents: read
+      id-token: write
     name: MacOS
     runs-on: macos-latest
 
@@ -131,9 +134,26 @@ jobs:
           mkdir artifact
           mv Telegram.app artifact/
           mv Updater artifact/
-      - uses: actions/upload-artifact@v5
-        if: env.UPLOAD_ARTIFACT == 'true'
+          # Preserve internal framework symlinks and executable modes.
+          tar -czf "$RUNNER_TEMP/Telegram-mac.tar.gz" -C artifact .
+      - name: Load only the artifact action from this workflow revision
+        if: ${{ (env.UPLOAD_ARTIFACT == 'true') && github.repository == 'shiyi-work/tdesktop' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/nightly') }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .artifact-tool
+          sparse-checkout: .github/actions/s3-artifact
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: ./.artifact-tool/.github/actions/s3-artifact
+        if: ${{ (env.UPLOAD_ARTIFACT == 'true') && github.repository == 'shiyi-work/tdesktop' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/nightly') }}
         name: Upload artifact.
         with:
+          operation: upload
+          bucket: ${{ vars.S3_ARTIFACT_BUCKET }}
+          region: ${{ vars.S3_ARTIFACT_REGION }}
+          role-arn: ${{ vars.S3_ARTIFACT_ROLE_ARN }}
           name: ${{ env.ARTIFACT_NAME }}
-          path: ${{ env.REPO_NAME }}/out/Debug/artifact/
+          path: ${{ runner.temp }}/Telegram-mac.tar.gz
+          if-no-files-found: error
+          compression-level: 0
